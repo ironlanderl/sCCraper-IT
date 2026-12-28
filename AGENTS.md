@@ -24,6 +24,7 @@ Instead of downloading every challenge at once, the TUI lets you pick which ones
 - Run: `.venv/bin/python -m src.tui` (needs a populated `.env`).
 - Challenges are grouped by event → section, each with a checkbox.
 - Challenges already on disk are shown in green with a `✓` prefix and are **skipped** on download (their metadata JSON already exists under `data/challenges/<event>/<section>/<title>/`).
+- A search bar filters challenges (fuzzy subsequence match on "event section title"); matching headers are shown/hid automatically. Focus it with `/`.
 - Select/deselect all with `a` / `n`, download checked items with `d` or the button, quit with `q`.
 - A progress bar shows download progress; new downloads refresh the "already downloaded" indicators when finished.
 
