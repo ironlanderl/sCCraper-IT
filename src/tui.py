@@ -173,6 +173,8 @@ class ScraperTUI(App[None]):
 
     def build_ui(self, events: list[dict[str, Any]]) -> None:
         """Build the grouped challenge list from the metadata."""
+        # build_ui runs on the main thread (scheduled via call_from_thread),
+        # so mount directly here without call_from_thread.
         container = self.query_one("#challenge-list", VerticalScroll)
         # Remove the placeholder.
         placeholder = container.query_one("#list-placeholder")
@@ -181,16 +183,10 @@ class ScraperTUI(App[None]):
         self.rows = []
         for event in events:
             event_name = event["name"]
-            self.call_from_thread(
-                container.mount,
-                Static(event_name, classes="event-header"),
-            )
+            container.mount(Static(event_name, classes="event-header"))
             for section in event.get("sections", []):
                 section_name = section["name"]
-                self.call_from_thread(
-                    container.mount,
-                    Static(section_name, classes="section-header"),
-                )
+                container.mount(Static(section_name, classes="section-header"))
                 for challenge in section.get("challenges", []):
                     title = challenge["title"]
                     downloaded = challenge_already_downloaded(
@@ -212,11 +208,10 @@ class ScraperTUI(App[None]):
                             "downloaded": downloaded,
                         }
                     )
-                    self.call_from_thread(container.mount, checkbox)
+                    container.mount(checkbox)
 
-        self.call_from_thread(
-            self.set_status,
-            f"Loaded {len(self.rows)} challenges across {len(events)} event(s).",
+        self.set_status(
+            f"Loaded {len(self.rows)} challenges across {len(events)} event(s)."
         )
 
     # ------------------------------------------------------------------ actions
@@ -236,9 +231,9 @@ class ScraperTUI(App[None]):
     def download_all(self, items: list[dict[str, Any]]) -> None:
         """Download every selected, not-yet-local challenge."""
         worker = get_current_worker()
-        self.progress_bar.display = True
-        self.progress_bar.update(total=len(items), progress=0)
-        self.set_status(f"Downloading {len(items)} challenge(s)…")
+        self.call_from_thread(
+            self._start_progress, len(items), f"Downloading {len(items)} challenge(s)…"
+        )
 
         for index, row in enumerate(items, start=1):
             if worker.is_cancelled:
@@ -267,6 +262,16 @@ class ScraperTUI(App[None]):
             f"Finished {len(items)} challenge(s).",
         )
         self.call_from_thread(self.refresh_downloaded_state)
+        self.call_from_thread(self._stop_progress)
+
+    def _start_progress(self, total: int, status: str) -> None:
+        """Show and reset the progress bar (runs on the main thread)."""
+        self.progress_bar.display = True
+        self.progress_bar.update(total=total, progress=0)
+        self.set_status(status)
+
+    def _stop_progress(self) -> None:
+        """Hide the progress bar (runs on the main thread)."""
         self.progress_bar.display = False
 
     def action_select_all(self) -> None:
