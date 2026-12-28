@@ -5,7 +5,8 @@
 | Action | Command |
 |--------|---------|
 | Install dependencies | `pip install -r requirements.txt` |
-| Run the scraper | `python -m src.main` |
+| Run the scraper (download all) | `python -m src.main` |
+| Run the selective-download TUI | `.venv/bin/python -m src.tui` |
 | Debug (VS Code) | Use the `.vscode/launch.json` "Run Main" config (debugpy) |
 
 ## Architecture Overview
@@ -15,6 +16,18 @@
 - **`src/core/session.py`** — `Session` class: authenticates via POST `/api/login`, stores auth tokens, provides `api_get()` for authenticated GET requests, and `download_file()` for challenge attachments.
 - **`src/core/scraper.py`** — Orchestrates fetching and processing: `fetch_and_save_challenges()` saves `challenges.json`; `scrape_all()` iterates events → sections → challenges calling `process_challenge()`.
 - **`src/core/utils.py`** — Utilities: `clean_filename()`, `get_data_dir()`, `get_challenge_dir()`, `ensure_dir()`, `save_json()`.
+
+## Selective-download TUI (`src/tui.py`)
+
+Instead of downloading every challenge at once, the TUI lets you pick which ones to download:
+
+- Run: `.venv/bin/python -m src.tui` (needs a populated `.env`).
+- Challenges are grouped by event → section, each with a checkbox.
+- Challenges already on disk are shown in green with a `✓` prefix and are **skipped** on download (their metadata JSON already exists under `data/challenges/<event>/<section>/<title>/`).
+- Select/deselect all with `a` / `n`, download checked items with `d` or the button, quit with `q`.
+- A progress bar shows download progress; new downloads refresh the "already downloaded" indicators when finished.
+
+Depends on `textual` (added to `requirements.txt`).
 
 ## Configuration
 
