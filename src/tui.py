@@ -20,6 +20,7 @@ from textual.widgets import (
     Checkbox,
     Footer,
     Header,
+    Input,
     ProgressBar,
     Static,
 )
@@ -61,6 +62,16 @@ class ScraperTUI(App[None]):
         text-style: bold;
         color: $accent;
         margin-bottom: 1;
+    }
+
+    #hint {
+        margin-bottom: 1;
+    }
+
+    #search {
+        width: 100%;
+        margin-bottom: 1;
+        height: 3;
     }
 
     #challenge-list {
@@ -108,12 +119,15 @@ class ScraperTUI(App[None]):
         ("d", "download_selected", "Download selected"),
         ("a", "select_all", "Select all"),
         ("n", "select_none", "Select none"),
+        ("/", "focus_search", "Focus search"),
     ]
 
     def __init__(self) -> None:
         super().__init__()
         self.session: Session | None = None
         self.rows: list[dict[str, Any]] = []  # {"event","section","challenge","checkbox"}
+        self.event_widgets: dict[str, Static] = {}
+        self.section_widgets: dict[tuple[str, str], Static] = {}
         self.progress_bar: ProgressBar | None = None
         self.status: Static | None = None
 
@@ -126,6 +140,7 @@ class ScraperTUI(App[None]):
                 "are shown in green and skipped on download.",
                 id="hint",
             )
+            yield Input(placeholder="Search challenges (fuzzy)…", id="search")
             with VerticalScroll(id="challenge-list"):
                 yield Static("Loading…", id="list-placeholder")
             with Horizontal(id="controls"):
@@ -181,12 +196,18 @@ class ScraperTUI(App[None]):
         placeholder.remove()
 
         self.rows = []
+        self.event_widgets = {}
+        self.section_widgets = {}
         for event in events:
             event_name = event["name"]
-            container.mount(Static(event_name, classes="event-header"))
+            event_widget = Static(event_name, classes="event-header")
+            container.mount(event_widget)
+            self.event_widgets[event_name] = event_widget
             for section in event.get("sections", []):
                 section_name = section["name"]
-                container.mount(Static(section_name, classes="section-header"))
+                section_widget = Static(section_name, classes="section-header")
+                container.mount(section_widget)
+                self.section_widgets[(event_name, section_name)] = section_widget
                 for challenge in section.get("challenges", []):
                     title = challenge["title"]
                     downloaded = challenge_already_downloaded(
@@ -214,14 +235,85 @@ class ScraperTUI(App[None]):
             f"Loaded {len(self.rows)} challenges across {len(events)} event(s)."
         )
 
+    @staticmethod
+    def fuzzy_matches(query: str, text: str) -> bool:
+        """Return True if ``query`` is a subsequence of ``text`` (case-insensitive)."""
+        if not query:
+            return True
+        q = query.lower()
+        t = text.lower()
+        ti = 0
+        for qc in q:
+            found = False
+            while ti < len(t):
+                if t[ti] == qc:
+                    ti += 1
+                    found = True
+                    break
+                ti += 1
+            if not found:
+                return False
+        return True
+
+    def filter_challenges(self, query: str) -> None:
+        """Show/hide challenges (and their headers) that match the fuzzy query."""
+        visible_challenge_indices = set()
+        for idx, row in enumerate(self.rows):
+            text = f"{row['event']} {row['section']} {row['challenge']['title']}"
+            matches = self.fuzzy_matches(query, text)
+            row["checkbox"].display = True if matches else False
+            if matches:
+                visible_challenge_indices.add(idx)
+
+        visible_sections = {
+            (self.rows[idx]["event"], self.rows[idx]["section"])
+            for idx in visible_challenge_indices
+        }
+        for (event_name, section_name), widget in self.section_widgets.items():
+            widget.display = (
+                True if (event_name, section_name) in visible_sections else False
+            )
+
+        visible_events = {event_name for event_name, _ in visible_sections}
+        for event_name, widget in self.event_widgets.items():
+            widget.display = True if event_name in visible_events else False
+
+        count = len(visible_challenge_indices)
+        total = len(self.rows)
+        if query:
+            self.set_status(f"Showing {count} of {total} challenges")
+        else:
+            self.set_status(
+                f"Loaded {total} challenges across {len(self.event_widgets)} event(s)."
+            )
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        """Re-filter the challenge list as the user types in the search bar."""
+        if event.input.id == "search":
+            self.filter_challenges(event.value)
+
+    def action_focus_search(self) -> None:
+        """Focus the search input (bound to ``/``)."""
+        self.query_one("#search", Input).focus()
+
     # ------------------------------------------------------------------ actions
 
     def action_download_selected(self) -> None:
         to_download = [
-            row for row in self.rows if row["checkbox"].value and not row["downloaded"]
+            row
+            for row in self.rows
+            if row["checkbox"].value
+            and not row["downloaded"]
+            and row["checkbox"].display is not False
         ]
         if not to_download:
-            already = sum(1 for row in self.rows if row["checkbox"].value and row["downloaded"])
+            already = sum(
+                1
+                for row in self.rows
+                if row["checkbox"].value
+                and row["downloaded"]
+                and row["checkbox"].display is not False
+            )
             self.set_status(
                 f"Nothing to download. ({already} selected already local.)"
             )
@@ -275,9 +367,12 @@ class ScraperTUI(App[None]):
         self.progress_bar.display = False
 
     def action_select_all(self) -> None:
+        count = 0
         for row in self.rows:
-            row["checkbox"].value = True
-        self.set_status(f"Selected {len(self.rows)} challenge(s).")
+            if row["checkbox"].display is not False:
+                row["checkbox"].value = True
+                count += 1
+        self.set_status(f"Selected {count} visible challenge(s).")
 
     def action_select_none(self) -> None:
         for row in self.rows:
