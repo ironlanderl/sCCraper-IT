@@ -226,7 +226,7 @@ class ScraperTUI(App[None]):
                 f"Nothing to download. ({already} selected already local.)"
             )
             return
-        self.run_worker(self.download_all, to_download, thread=True)
+        self.run_worker(lambda: self.download_all(to_download), thread=True)
 
     def download_all(self, items: list[dict[str, Any]]) -> None:
         """Download every selected, not-yet-local challenge."""
@@ -283,6 +283,15 @@ class ScraperTUI(App[None]):
         for row in self.rows:
             row["checkbox"].value = False
         self.set_status("Selection cleared.")
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        """Wire up the Download Selected / Select All / Select None buttons."""
+        if event.button.id == "download":
+            self.action_download_selected()
+        elif event.button.id == "select-all":
+            self.action_select_all()
+        elif event.button.id == "select-none":
+            self.action_select_none()
 
     # ------------------------------------------------------------------ helpers
 
